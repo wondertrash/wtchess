@@ -211,9 +211,6 @@ namespace Eval {
         score += mobilityScore(board, WHITE);
         score -= mobilityScore(board, BLACK);
 
-        // Tempo bonus — having the move is worth ~15cp
-        score += (board.sideToMove == WHITE) ? 15 : -15;
-
         return score;
     }
 
