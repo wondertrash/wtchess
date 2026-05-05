@@ -122,8 +122,30 @@ namespace Eval {
         return true;
     }
 
-    // Passed pawn bonus by rank (how close to promotion)
-    static const int PASSED_PAWN_BONUS[8] = { 0, 5, 10, 20, 35, 60, 100, 0 };
+    // Passed pawn bonus by rank — much larger in endgame to incentivize pushing
+    // Values scale aggressively as the pawn approaches promotion
+    static const int PASSED_PAWN_BONUS[8] = { 0, 10, 20, 40, 65, 100, 150, 0 };
+
+    // In endgames, further reward passed pawns by how advanced they are
+    // and penalize the side that doesn't push them
+    static int passedPawnEndgameBonus(const Board& board, Color c, int phase) {
+        if (phase > 128) return 0; // only apply in endgame (phase < 128)
+
+        int score = 0;
+        uint64_t pawns = board.pieces[c][PAWN];
+        uint64_t egWeight = 128 - phase; // 0 in MG, 128 in full EG
+
+        while (pawns) {
+            int sq = std::countr_zero(pawns); pawns &= pawns - 1;
+            if (!isPassedPawn(board, sq, c)) continue;
+
+            int rank = (c == WHITE) ? Board::rankOf(sq) : 7 - Board::rankOf(sq);
+
+            // Extra bonus scaled by endgame depth and rank
+            score += (egWeight * rank * rank) / 32;
+        }
+        return score;
+    }
 
     // ─── Pawn structure ───────────────────────────────────────────────────────────
 
@@ -257,6 +279,10 @@ namespace Eval {
         // Pawn structure — doubled and isolated pawn penalties
         score += pawnStructureScore(board, WHITE);
         score -= pawnStructureScore(board, BLACK);
+
+        // Extra passed pawn incentive in endgames
+        score += passedPawnEndgameBonus(board, WHITE, phase);
+        score -= passedPawnEndgameBonus(board, BLACK, phase);
 
         return score;
     }

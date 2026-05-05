@@ -46,8 +46,8 @@ bool GUI::init() {
 bool GUI::loadFont() {
     // Try common Windows font paths
     const char* fontPaths[] = {
-        "C:/Windows/Fonts/segoeui.ttf",
-        "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/terminal.ttf",
+        "C:/Windows/Fonts/timesnewroman.ttf",
         "C:/Windows/Fonts/calibri.ttf",
         nullptr
     };
@@ -153,8 +153,12 @@ void GUI::run(Board& board) {
                             awaitingPromotion = false;
                         }
                     }
-                    else if (!isCheckmate && !isStalemate && !isDraw) {
-                        handleClick(boardHistory[viewIndex], (int)event.button.x, (int)event.button.y);
+                    else {
+                        // Block moves only if at the latest position AND game is over
+                        bool atEnd = viewIndex == (int)boardHistory.size() - 1;
+                        bool gameOver = atEnd && (isCheckmate || isStalemate || isDraw);
+                        if (!gameOver)
+                            handleClick(boardHistory[viewIndex], (int)event.button.x, (int)event.button.y);
                     }
                 }
                 break;
