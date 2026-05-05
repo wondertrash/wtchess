@@ -15,8 +15,6 @@ namespace Search {
             e.hash = 0;
     }
 
-    // ─── Transposition table ──────────────────────────────────────────────────────
-
     static TTEntry* ttProbe(uint64_t hash) {
         TTEntry* e = &transpositionTable[hash % TT_SIZE];
         return (e->hash == hash) ? e : nullptr;
@@ -24,7 +22,6 @@ namespace Search {
 
     static void ttStore(uint64_t hash, int score, int depth, Move best, TTFlag flag) {
         TTEntry* e = &transpositionTable[hash % TT_SIZE];
-        // Always replace if new entry is deeper or slot is empty
         if (e->hash == 0 || depth >= e->depth) {
             e->hash = hash;
             e->score = score;
@@ -34,19 +31,14 @@ namespace Search {
         }
     }
 
-    // ─── Move ordering ────────────────────────────────────────────────────────────
-
     static void orderMoves(std::vector<Move>& moves, const Board& board, Move ttMove) {
         std::stable_sort(moves.begin(), moves.end(), [&](const Move& a, const Move& b) {
-            // TT move first
             if (a.data == ttMove.data) return true;
             if (b.data == ttMove.data) return false;
 
-            // Captures before quiet moves
             bool ac = a.isCapture(), bc = b.isCapture();
             if (ac != bc) return ac > bc;
 
-            // MVV-LVA for captures
             if (ac && bc) {
                 int aScore = (int)board.pieceAt(a.to()) * 10 - (int)board.pieceAt(a.from());
                 int bScore = (int)board.pieceAt(b.to()) * 10 - (int)board.pieceAt(b.from());
@@ -55,9 +47,6 @@ namespace Search {
             return false;
             });
     }
-
-    // ─── Quiescence search ────────────────────────────────────────────────────────
-    // Searches only captures until the position is quiet, preventing horizon effect
 
     static int quiesce(Board& board, int alpha, int beta) {
         if (stopSearch) return 0;
@@ -68,7 +57,6 @@ namespace Search {
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;
 
-        // Generate only captures
         std::vector<Move> moves;
         MoveGen::generateMoves(board, moves);
 
@@ -76,7 +64,6 @@ namespace Search {
             if (!m.isCapture()) continue;
 
             Board next = MoveGen::applyMove(board, m);
-            // Verify move doesn't leave king in check
             Board check = next;
             check.sideToMove = board.sideToMove;
             if (MoveGen::inCheck(check)) continue;
@@ -89,15 +76,12 @@ namespace Search {
         return alpha;
     }
 
-    // ─── Negamax with alpha-beta + TT ─────────────────────────────────────────────
-
     static int negamax(Board& board, int depth, int alpha, int beta,
         std::vector<uint64_t>& history) {
         if (stopSearch) return 0;
 
         if (Board::isThreefoldRepetition(history, board.hash)) return 0;
 
-        // TT lookup
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
         if (tt && tt->depth >= depth) {
@@ -150,8 +134,6 @@ namespace Search {
         return alpha;
     }
 
-    // ─── Iterative deepening ──────────────────────────────────────────────────────
-
     SearchResult findBestMove(Board& board, int maxDepth) {
         SearchResult result;
         result.score = 0;
@@ -160,12 +142,11 @@ namespace Search {
         auto moves = MoveGen::legalMoves(board);
         if (moves.empty()) return result;
 
-        // Probe TT for initial move ordering hint
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
         if (tt) ttMove = tt->bestMove;
         orderMoves(moves, board, ttMove);
-        result.bestMove = moves[0]; // always have a fallback
+        result.bestMove = moves[0];
 
         std::vector<uint64_t> history;
         history.reserve(128);
@@ -174,7 +155,6 @@ namespace Search {
             int alpha = -INF, beta = INF;
             Move best = moves[0];
 
-            // Re-probe TT at root for move ordering
             tt = ttProbe(board.hash);
             if (tt) ttMove = tt->bestMove;
             orderMoves(moves, board, ttMove);
@@ -202,9 +182,7 @@ namespace Search {
         return result;
     }
 
-} // namespace Search
-
-// ─── SAN notation ─────────────────────────────────────────────────────────────
+}
 
 static std::string toSAN(const Board& board, Move m, const std::vector<Move>& allMoves) {
     int from = m.from();
@@ -220,7 +198,6 @@ static std::string toSAN(const Board& board, Move m, const std::vector<Move>& al
     const char* letters = "PNBRQK";
     if (pt != PAWN) san += letters[pt];
 
-    // Disambiguation using pre-computed move list
     if (pt != PAWN) {
         bool sameFile = false, sameRank = false, ambiguous = false;
         for (const Move& other : allMoves) {
@@ -255,7 +232,6 @@ static std::string toSAN(const Board& board, Move m, const std::vector<Move>& al
         san += promos[flags & 0x3];
     }
 
-    // Check/checkmate — only compute if needed
     Board after = MoveGen::applyMove(const_cast<Board&>(board), m);
     if (MoveGen::inCheck(after)) {
         auto replies = MoveGen::legalMoves(after);
@@ -278,8 +254,6 @@ namespace Search {
 
         stopSearch.store(false);
 
-        // Single root pass — score all moves with shared alpha-beta window.
-        // Much faster than running a separate full search per move.
         std::vector<RankedMove> ranked;
         ranked.reserve(moves.size());
 
@@ -292,16 +266,18 @@ namespace Search {
             Board next = MoveGen::applyMove(board, m);
             int score = -negamax(next, maxDepth - 1, -beta, -alpha, history);
             int whiteScore = (board.sideToMove == WHITE) ? score : -score;
-            ranked.push_back({ m, whiteScore, toSAN(board, m, moves) });
+            ranked.push_back({ m, whiteScore, "" });
         }
 
-        // Sort best first (always from current player's perspective)
         std::sort(ranked.begin(), ranked.end(), [&](const RankedMove& a, const RankedMove& b) {
             return (board.sideToMove == WHITE) ? a.score > b.score : a.score < b.score;
             });
 
         if ((int)ranked.size() > n) ranked.resize(n);
+        for (auto& rm : ranked)
+            rm.notation = toSAN(board, rm.move, moves);
+
         return ranked;
     }
 
-} // namespace Search
+}

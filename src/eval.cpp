@@ -58,7 +58,6 @@ namespace Eval {
         -20,-10,-10, -5, -5,-10,-10,-20
     };
 
-    // Middlegame king — hide in corner
     static const int PST_KING_MG[64] = {
         -30,-40,-40,-50,-50,-40,-40,-30,
         -30,-40,-40,-50,-50,-40,-40,-30,
@@ -70,7 +69,6 @@ namespace Eval {
          20, 30, 10,  0,  0, 10, 30, 20
     };
 
-    // Endgame king — centralize and chase pawns
     static const int PST_KING_EG[64] = {
         -50,-40,-30,-20,-20,-30,-40,-50,
         -30,-20,-10,  0,  0,-10,-20,-30,
@@ -84,26 +82,21 @@ namespace Eval {
 
     static const int* PST[6] = {
         PST_PAWN, PST_KNIGHT, PST_BISHOP,
-        PST_ROOK, PST_QUEEN,  PST_KING_MG // king PST chosen at runtime
+        PST_ROOK, PST_QUEEN,  PST_KING_MG
     };
 
     static int mirror(int sq) { return (7 - sq / 8) * 8 + (sq % 8); }
 
-    // ─── Game phase ───────────────────────────────────────────────────────────────
-    // Phase 0 = endgame, 256 = full middlegame
-    // Based on non-pawn material remaining
     static int gamePhase(const Board& board) {
         const int PHASE_WEIGHT[6] = { 0, 1, 1, 2, 4, 0 };
-        const int TOTAL_PHASE = 2 * (1 + 1 + 2 + 4) + 2 * (1 + 1 + 2 + 4); // both sides at start = 24
+        const int TOTAL_PHASE = 2 * (1 + 1 + 2 + 4) + 2 * (1 + 1 + 2 + 4);
         int phase = 0;
         for (int c = 0; c < 2; c++)
             for (int pt = KNIGHT; pt <= QUEEN; pt++)
                 phase += std::popcount(board.pieces[c][pt]) * PHASE_WEIGHT[pt];
-        return (phase * 256 + TOTAL_PHASE / 2) / TOTAL_PHASE; // 0..256
+        return (phase * 256 + TOTAL_PHASE / 2) / TOTAL_PHASE;
     }
 
-    // ─── Passed pawn detection ────────────────────────────────────────────────────
-    // A pawn is passed if no enemy pawns are on the same or adjacent files ahead of it
     static bool isPassedPawn(const Board& board, int sq, Color c) {
         int file = Board::fileOf(sq);
         int rank = Board::rankOf(sq);
@@ -111,7 +104,6 @@ namespace Eval {
         uint64_t enemyPawns = board.pieces[them][PAWN];
 
         for (int f = std::max(0, file - 1); f <= std::min(7, file + 1); f++) {
-            // Check all ranks ahead of this pawn
             int rankStart = (c == WHITE) ? rank + 1 : 0;
             int rankEnd = (c == WHITE) ? 7 : rank - 1;
             for (int r = rankStart; r <= rankEnd; r++) {
@@ -122,18 +114,14 @@ namespace Eval {
         return true;
     }
 
-    // Passed pawn bonus by rank — much larger in endgame to incentivize pushing
-    // Values scale aggressively as the pawn approaches promotion
     static const int PASSED_PAWN_BONUS[8] = { 0, 10, 20, 40, 65, 100, 150, 0 };
 
-    // In endgames, further reward passed pawns by how advanced they are
-    // and penalize the side that doesn't push them
     static int passedPawnEndgameBonus(const Board& board, Color c, int phase) {
-        if (phase > 128) return 0; // only apply in endgame (phase < 128)
+        if (phase > 128) return 0;
 
         int score = 0;
         uint64_t pawns = board.pieces[c][PAWN];
-        uint64_t egWeight = 128 - phase; // 0 in MG, 128 in full EG
+        uint64_t egWeight = 128 - phase;
 
         while (pawns) {
             int sq = std::countr_zero(pawns); pawns &= pawns - 1;
@@ -141,18 +129,14 @@ namespace Eval {
 
             int rank = (c == WHITE) ? Board::rankOf(sq) : 7 - Board::rankOf(sq);
 
-            // Extra bonus scaled by endgame depth and rank
             score += (egWeight * rank * rank) / 32;
         }
         return score;
     }
 
-    // ─── Pawn structure ───────────────────────────────────────────────────────────
+    static const int DOUBLED_PAWN_PENALTY = 20;
+    static const int ISOLATED_PAWN_PENALTY = 15;
 
-    static const int DOUBLED_PAWN_PENALTY = 20; // per extra pawn on same file
-    static const int ISOLATED_PAWN_PENALTY = 15; // per pawn with no friendly pawn on adjacent files
-
-    // Precomputed file masks and adjacent file masks
     static uint64_t fileMask(int file) {
         uint64_t mask = 0;
         for (int r = 0; r < 8; r++) Board::setBit(mask, Board::sqFrom(file, r));
@@ -177,11 +161,9 @@ namespace Eval {
 
             int count = std::popcount(onFile);
 
-            // Doubled pawns — penalize each extra pawn on the file
             if (count > 1)
                 score -= DOUBLED_PAWN_PENALTY * (count - 1);
 
-            // Isolated pawns — no friendly pawns on adjacent files
             uint64_t adjMask = adjacentFilesMask(file);
             if (!(pawns & adjMask))
                 score -= ISOLATED_PAWN_PENALTY * count;
@@ -190,7 +172,6 @@ namespace Eval {
         return score;
     }
 
-    // ─── Mobility ─────────────────────────────────────────────────────────────────
     static uint64_t slideRay(int sq, uint64_t occ, int df, int dr) {
         uint64_t attacks = 0;
         int f = Board::fileOf(sq) + df, r = Board::rankOf(sq) + dr;
@@ -226,10 +207,9 @@ namespace Eval {
         return score;
     }
 
-    // ─── Evaluate ─────────────────────────────────────────────────────────────────
     int evaluate(const Board& board) {
         int score = 0;
-        int phase = gamePhase(board); // 256=middlegame, 0=endgame
+        int phase = gamePhase(board);
 
         for (int pt = PAWN; pt <= KING; pt++) {
             uint64_t white = board.pieces[WHITE][pt];
@@ -239,7 +219,6 @@ namespace Eval {
                 int sq = std::countr_zero(white); white &= white - 1;
                 int pst;
                 if (pt == KING) {
-                    // Interpolate between MG and EG king tables
                     int mg = PST_KING_MG[sq];
                     int eg = PST_KING_EG[sq];
                     pst = (mg * phase + eg * (256 - phase)) / 256;
@@ -249,7 +228,6 @@ namespace Eval {
                 }
                 score += PIECE_VALUE[pt] + pst;
 
-                // Passed pawn bonus
                 if (pt == PAWN && isPassedPawn(board, sq, WHITE))
                     score += PASSED_PAWN_BONUS[Board::rankOf(sq)];
             }
@@ -276,15 +254,13 @@ namespace Eval {
         score += mobilityScore(board, WHITE);
         score -= mobilityScore(board, BLACK);
 
-        // Pawn structure — doubled and isolated pawn penalties
         score += pawnStructureScore(board, WHITE);
         score -= pawnStructureScore(board, BLACK);
 
-        // Extra passed pawn incentive in endgames
         score += passedPawnEndgameBonus(board, WHITE, phase);
         score -= passedPawnEndgameBonus(board, BLACK, phase);
 
         return score;
     }
 
-} // namespace Eval
+}

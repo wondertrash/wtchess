@@ -40,29 +40,25 @@ private:
     int               searchDepth = 4;
     int               lastScore = 0;
 
-    // Promotion picker
     bool              awaitingPromotion = false;
-    int               promotionTo = -1; // destination square
-    int               promotionFrom = -1; // source square
+    int               promotionTo = -1;
+    int               promotionFrom = -1;
     void              drawPromotionPicker(Color side);
     PieceType         pickerClick(int mouseX, int mouseY, Color side);
 
     std::vector<uint64_t> gameHistory;
 
-    // Move history navigation
     std::vector<Board>    boardHistory;
     int                   viewIndex = 0;
 
-    // Sidebar button rects
     SDL_FRect btnFirst, btnPrev, btnNext, btnLast;
     bool handleNavClick(int mouseX, int mouseY);
 
-    // Top moves — computed on background thread
     std::vector<Search::RankedMove> topMoves;
     std::thread          analysisThread;
     std::atomic<bool>    analysisRunning{ false };
     std::mutex           topMovesMutex;
-    void startAnalysis(Board board); // takes board by value (copy for thread)
+    void startAnalysis(Board board);
 
     bool isCheckmate = false;
     bool isStalemate = false;

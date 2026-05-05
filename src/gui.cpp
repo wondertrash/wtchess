@@ -12,7 +12,6 @@
 static const char* PIECE_CHARS[2] = { "w", "b" };
 static const char* PIECE_NAMES[6] = { "P", "N", "B", "R", "Q", "K" };
 
-// ─── Init / Shutdown ──────────────────────────────────────────────────────────
 
 bool GUI::init() {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -44,7 +43,6 @@ bool GUI::init() {
 }
 
 bool GUI::loadFont() {
-    // Try common Windows font paths
     const char* fontPaths[] = {
         "C:/Windows/Fonts/terminal.ttf",
         "C:/Windows/Fonts/timesnewroman.ttf",
@@ -88,8 +86,6 @@ bool GUI::loadPieceTextures() {
 }
 
 void GUI::shutdown() {
-    // Always stop and join the analysis thread — even if it just finished,
-    // an unjoined joinable thread will abort() in its destructor
     Search::stopSearch.store(true);
     if (analysisThread.joinable()) analysisThread.join();
     Search::stopSearch.store(false);
@@ -105,11 +101,9 @@ void GUI::shutdown() {
     SDL_Quit();
 }
 
-// ─── Main loop ────────────────────────────────────────────────────────────────
-
 void GUI::run(Board& board) {
     bool running = true;
-    boardHistory.push_back(board); // store initial position
+    boardHistory.push_back(board);
     viewIndex = 0;
     updateGameState(board);
 
@@ -117,7 +111,6 @@ void GUI::run(Board& board) {
         SDL_Event event;
         SDL_WaitEventTimeout(&event, 16);
 
-        // The board we're viewing (may differ from live board during review)
         Board& liveBoard = boardHistory.back();
 
         do {
@@ -127,11 +120,9 @@ void GUI::run(Board& board) {
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (event.button.button == SDL_BUTTON_LEFT) {
-                    // Nav buttons always work
                     if (handleNavClick((int)event.button.x, (int)event.button.y))
                         break;
 
-                    // Board clicks — always allowed, branches history if not at end
                     if (awaitingPromotion) {
                         PieceType chosen = pickerClick(
                             (int)event.button.x, (int)event.button.y,
@@ -144,7 +135,6 @@ void GUI::run(Board& board) {
                             Move m(promotionFrom, promotionTo, flags);
                             gameHistory.push_back(cur.hash);
                             Board next = MoveGen::applyMove(cur, m);
-                            // Truncate future and branch
                             boardHistory.resize(viewIndex + 1);
                             boardHistory.push_back(next);
                             viewIndex = (int)boardHistory.size() - 1;
@@ -154,7 +144,6 @@ void GUI::run(Board& board) {
                         }
                     }
                     else {
-                        // Block moves only if at the latest position AND game is over
                         bool atEnd = viewIndex == (int)boardHistory.size() - 1;
                         bool gameOver = atEnd && (isCheckmate || isStalemate || isDraw);
                         if (!gameOver)
@@ -181,7 +170,6 @@ void GUI::run(Board& board) {
             }
         } while (SDL_PollEvent(&event));
 
-        // Sync board ref for handleClick (always points to live board)
         board = boardHistory.back();
 
         render(boardHistory[viewIndex]);
@@ -198,9 +186,7 @@ void GUI::updateGameState(Board& board) {
     startAnalysis(board);
 }
 
-void GUI::startAnalysis(Board board) { // board copied by value
-    // Always join if joinable — don't check analysisRunning,
-    // thread can finish (setting it false) before being joined
+void GUI::startAnalysis(Board board) {
     Search::stopSearch.store(true);
     if (analysisThread.joinable()) analysisThread.join();
     Search::stopSearch.store(false);
@@ -222,9 +208,6 @@ void GUI::startAnalysis(Board board) { // board copied by value
         analysisRunning.store(false);
         });
 }
-
-
-// ─── Rendering ────────────────────────────────────────────────────────────────
 
 void GUI::render(const Board& board) {
     SDL_SetRenderTarget(renderer, nullptr);
@@ -293,7 +276,6 @@ void GUI::drawPieces(const Board& board) {
 }
 
 void GUI::drawSidebar(const Board& board) {
-    // Background
     SDL_SetRenderDrawColor(renderer,
         COLOR_SIDEBAR.r, COLOR_SIDEBAR.g, COLOR_SIDEBAR.b, 255);
     SDL_FRect bg = { (float)BOARD_SIZE, 0, (float)SIDEBAR_W, (float)WINDOW_H };
@@ -303,32 +285,25 @@ void GUI::drawSidebar(const Board& board) {
     int barX = BOARD_SIZE + 20;
     int barW = SIDEBAR_W - 40;
 
-    // ── Eval bar ──────────────────────────────────────────────────────────────
-    // Sigmoid: ratio=1.0 means white winning, 0.0 means black winning
-    // At +225cp → ~75% white, at -225cp → ~25% white (matches chess.com)
     float ratio = 1.0f / (1.0f + std::exp(-(float)lastScore / 272.0f));
 
     int barHeight = 180;
     int barY = 20;
 
-    // Black portion (top)
     int blackH = (int)((1.0f - ratio) * barHeight);
     SDL_SetRenderDrawColor(renderer, 50, 50, 50, 255);
     SDL_FRect blackBar = { (float)barX, (float)barY, (float)barW, (float)blackH };
     SDL_RenderFillRect(renderer, &blackBar);
 
-    // White portion (bottom)
     int whiteH = barHeight - blackH;
     SDL_SetRenderDrawColor(renderer, 230, 230, 230, 255);
     SDL_FRect whiteBar = { (float)barX, (float)(barY + blackH), (float)barW, (float)whiteH };
     SDL_RenderFillRect(renderer, &whiteBar);
 
-    // Bar border
     SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
     SDL_FRect barBorder = { (float)barX, (float)barY, (float)barW, (float)barHeight };
     SDL_RenderRect(renderer, &barBorder);
 
-    // ── Score text ────────────────────────────────────────────────────────────
     float pawns = lastScore / 100.0f;
     std::string scoreStr;
     if (lastScore > 0)      scoreStr = std::format("+{:.1f}", pawns);
@@ -340,15 +315,13 @@ void GUI::drawSidebar(const Board& board) {
     : SDL_Color{ 160, 160, 160, 255 };
     drawText(scoreStr, barX, barY + barHeight + 6, scoreColor, fontLarge);
 
-    // ── Whose turn ────────────────────────────────────────────────────────────
     std::string turnStr = (board.sideToMove == WHITE) ? "White to move" : "Black to move";
     drawText(turnStr, x, barY + barHeight + 42, { 180, 180, 180, 255 });
 
-    // ── Depth control ─────────────────────────────────────────────────────────
     drawText("Depth: " + std::to_string(searchDepth), x, barY + barHeight + 62, { 180, 180, 180, 255 });
     drawText("+/-  to adjust", x, barY + barHeight + 80, { 120, 120, 120, 255 });
 
-    // ── Top 3 moves ───────────────────────────────────────────────────────────
+
     drawText("Best moves:", x, barY + barHeight + 108, { 180, 180, 180, 255 });
     if (analysisRunning.load()) {
         drawText("Analysing...", x, barY + barHeight + 126, { 255, 200, 50, 255 });
@@ -365,9 +338,7 @@ void GUI::drawSidebar(const Board& board) {
         }
     }
 
-    // ── Status ────────────────────────────────────────────────────────────────
     int statusY = barY + barHeight + 200;
-    // ── Check / checkmate / draw indicator ───────────────────────────────────
     if (isDraw) {
         drawText("DRAW", x, statusY, { 100, 200, 255, 255 }, fontLarge);
         drawText("3-fold repetition", x, statusY + 35, { 100, 200, 255, 255 });
@@ -382,20 +353,17 @@ void GUI::drawSidebar(const Board& board) {
         drawText("CHECK", x, statusY, { 220, 60, 60, 255 }, fontLarge);
     }
 
-    // ── Nav buttons ───────────────────────────────────────────────────────────
     int navY = WINDOW_H - 46;
     int btnW = (SIDEBAR_W - 20) / 4 - 2;
     int btnH = 28;
     int btnStartX = BOARD_SIZE + 10;
 
-    // Move counter — higher up
     std::string moveStr = "Move " + std::to_string(viewIndex) + "/" + std::to_string((int)boardHistory.size() - 1);
     drawText(moveStr, btnStartX, navY - 30, { 120, 120, 120, 255 });
 
     const char* labels[4] = { "<<", "<", ">", ">>" };
-    // x offsets to fine-tune label centering per symbol
-    int labelXOffset[4] = { -2, 2, 2, -2 }; // double arrows nudge left, singles nudge right
-    int labelYOffset = 5; // all labels up a few pixels
+    int labelXOffset[4] = { -2, 2, 2, -2 };
+    int labelYOffset = 5;
 
     SDL_FRect* rects[4] = { &btnFirst, &btnPrev, &btnNext, &btnLast };
     bool enabled[4] = {
@@ -438,8 +406,6 @@ void GUI::drawText(const std::string& text, int x, int y, SDL_Color color, TTF_F
     SDL_DestroyTexture(tex);
 }
 
-// ─── Input ────────────────────────────────────────────────────────────────────
-
 void GUI::handleClick(Board& board, int mouseX, int mouseY) {
     int sq = pixelToSquare(mouseX, mouseY);
     if (sq < 0) {
@@ -465,7 +431,6 @@ void GUI::handleClick(Board& board, int mouseX, int mouseY) {
 
         if (!chosen.isNull()) {
             if (chosen.isPromotion()) {
-                // Don't auto-promote — show picker instead
                 awaitingPromotion = true;
                 promotionFrom = chosen.from();
                 promotionTo = chosen.to();
@@ -476,7 +441,6 @@ void GUI::handleClick(Board& board, int mouseX, int mouseY) {
 
             gameHistory.push_back(board.hash);
             Board next = MoveGen::applyMove(board, chosen);
-            // Truncate any future history and branch from here
             boardHistory.resize(viewIndex + 1);
             boardHistory.push_back(next);
             viewIndex = (int)boardHistory.size() - 1;
@@ -501,18 +465,13 @@ void GUI::handleClick(Board& board, int mouseX, int mouseY) {
     }
 }
 
-// ─── Promotion picker ─────────────────────────────────────────────────────────
-// Draws 4 piece options centered on the board
-
 static const PieceType PROMO_PIECES[4] = { QUEEN, ROOK, BISHOP, KNIGHT };
 
 void GUI::drawPromotionPicker(Color side) {
-    // Dim the board
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 140);
     SDL_FRect overlay = { 0, 0, (float)BOARD_SIZE, (float)BOARD_SIZE };
     SDL_RenderFillRect(renderer, &overlay);
 
-    // Draw 4 piece boxes centered horizontally
     int totalW = 4 * SQUARE_SIZE;
     int startX = (BOARD_SIZE - totalW) / 2;
     int startY = (BOARD_SIZE - SQUARE_SIZE) / 2;
@@ -520,22 +479,18 @@ void GUI::drawPromotionPicker(Color side) {
     for (int i = 0; i < 4; i++) {
         int x = startX + i * SQUARE_SIZE;
 
-        // Box background
         SDL_SetRenderDrawColor(renderer, 240, 230, 200, 255);
         SDL_FRect box = { (float)x, (float)startY, (float)SQUARE_SIZE, (float)SQUARE_SIZE };
         SDL_RenderFillRect(renderer, &box);
 
-        // Border
         SDL_SetRenderDrawColor(renderer, 80, 80, 80, 255);
         SDL_RenderRect(renderer, &box);
 
-        // Piece texture
         PieceType pt = PROMO_PIECES[i];
         SDL_Texture* tex = pieceTextures[side][pt];
         if (tex)
             SDL_RenderTexture(renderer, tex, nullptr, &box);
         else {
-            // Fallback text
             const char* names[4] = { "Q", "R", "B", "N" };
             drawText(names[i], x + 28, startY + 25, { 0, 0, 0, 255 }, fontLarge);
         }
@@ -575,7 +530,7 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
 }
 
 int GUI::pixelToSquare(int x, int y) const {
-    if (x >= BOARD_SIZE) return -1; // clicked sidebar
+    if (x >= BOARD_SIZE) return -1;
     int file = x / SQUARE_SIZE;
     int rank = 7 - (y / SQUARE_SIZE);
     if (file < 0 || file > 7 || rank < 0 || rank > 7) return -1;

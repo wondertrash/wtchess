@@ -4,22 +4,14 @@
 #include <vector>
 #include <unordered_map>
 
-// ─── Zobrist hashing ──────────────────────────────────────────────────────────
-// Call Zobrist::init() once at startup before loading any position
 namespace Zobrist {
-    extern uint64_t pieceKeys[2][6][64]; // [color][pieceType][square]
-    extern uint64_t sideKey;             // XOR when black to move
-    extern uint64_t castlingKeys[16];    // one per castling rights bitmask
-    extern uint64_t enPassantKeys[8];    // one per file
+    extern uint64_t pieceKeys[2][6][64];
+    extern uint64_t sideKey;
+    extern uint64_t castlingKeys[16];
+    extern uint64_t enPassantKeys[8];
 
     void init();
 }
-
-
-// Squares are indexed 0-63: a1=0, b1=1, ..., h1=7, a2=8, ..., h8=63
-// Laid out as:
-//   rank 1: squares 0-7
-//   rank 8: squares 56-63
 
 enum Color { WHITE = 0, BLACK = 1 };
 
@@ -33,13 +25,6 @@ enum PieceType {
     NONE = 6
 };
 
-// Encode a move as: [from: 6 bits][to: 6 bits][flags: 4 bits]
-// Flags: 0000 = quiet,       0001 = double pawn push
-//        0010 = kingside castle, 0011 = queenside castle
-//        0100 = capture,     0101 = en passant capture
-//        1000 = knight promo, 1001 = bishop promo
-//        1010 = rook promo,  1011 = queen promo
-//        1100-1111 = promo + capture variants
 struct Move {
     uint16_t data = 0;
 
@@ -58,36 +43,30 @@ struct Move {
 };
 
 struct Board {
-    // pieces[color][pieceType] - one bitboard per piece type per color
     uint64_t pieces[2][6] = {};
 
-    // Aggregated occupancy
     uint64_t occupancy[2] = {};
     uint64_t allOccupancy = 0;
 
     Color   sideToMove = WHITE;
-    int     enPassantSq = -1;         // -1 if no en passant square
-    uint8_t castlingRights = 0b1111;  // bits: KQkq
+    int     enPassantSq = -1;
+    uint8_t castlingRights = 0b1111;
 
     int halfMoveClock = 0;
     int fullMoveNumber = 1;
 
-    uint64_t hash = 0; // Zobrist hash of this position
+    uint64_t hash = 0;
 
-    // Compute hash from scratch (call after loadFEN)
     void computeHash();
 
-    // Check for threefold repetition against an external history stack
-    // (We don't store history on the board itself — too expensive to copy in search)
     static bool isThreefoldRepetition(const std::vector<uint64_t>& history, uint64_t hash);
 
-    // Load position from a FEN string
     void loadFEN(const std::string& fen =
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
     void      updateOccupancy();
     PieceType pieceAt(int sq) const;
-    Color     colorAt(int sq) const; // Only call if you know a piece is there
+    Color     colorAt(int sq) const;
 
     bool isEmpty(int sq) const { return !((allOccupancy >> sq) & 1); }
 

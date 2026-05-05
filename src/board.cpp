@@ -33,7 +33,6 @@ std::string Board::sqName(int sq) {
 }
 
 void Board::loadFEN(const std::string& fen) {
-    // Clear everything
     for (int c = 0; c < 2; c++)
         for (int pt = 0; pt < 6; pt++)
             pieces[c][pt] = 0;
@@ -46,11 +45,10 @@ void Board::loadFEN(const std::string& fen) {
     std::string piecePart, side, castling, ep;
     ss >> piecePart >> side >> castling >> ep >> halfMoveClock >> fullMoveNumber;
 
-    // Parse piece placement (FEN goes rank 8 down to rank 1)
-    int sq = 56; // start at a8
+    int sq = 56;
     for (char c : piecePart) {
         if (c == '/') {
-            sq -= 16; // move down two ranks (we incremented past end of rank)
+            sq -= 16;
         }
         else if (c >= '1' && c <= '8') {
             sq += (c - '0');
@@ -92,8 +90,6 @@ void Board::loadFEN(const std::string& fen) {
     updateOccupancy();
 }
 
-// ─── Zobrist ──────────────────────────────────────────────────────────────────
-
 namespace Zobrist {
     uint64_t pieceKeys[2][6][64];
     uint64_t sideKey;
@@ -101,7 +97,6 @@ namespace Zobrist {
     uint64_t enPassantKeys[8];
 
     void init() {
-        // Simple LCG random number generator — reproducible, no <random> needed
         uint64_t seed = 0x123456789ABCDEF0ULL;
         auto rand64 = [&]() -> uint64_t {
             seed ^= seed >> 12;

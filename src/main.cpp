@@ -4,11 +4,11 @@
 #include <iostream>
 
 int main() {
-    Zobrist::init();  // must be before any Board is used
-    MoveGen::init();  // build attack tables
+    Zobrist::init();
+    MoveGen::init();
 
     Board board;
-    board.loadFEN();  // starting position
+    board.loadFEN();
     board.computeHash();
 
     GUI gui;
