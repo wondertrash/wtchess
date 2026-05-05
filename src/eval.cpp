@@ -125,6 +125,49 @@ namespace Eval {
     // Passed pawn bonus by rank (how close to promotion)
     static const int PASSED_PAWN_BONUS[8] = { 0, 5, 10, 20, 35, 60, 100, 0 };
 
+    // ─── Pawn structure ───────────────────────────────────────────────────────────
+
+    static const int DOUBLED_PAWN_PENALTY = 20; // per extra pawn on same file
+    static const int ISOLATED_PAWN_PENALTY = 15; // per pawn with no friendly pawn on adjacent files
+
+    // Precomputed file masks and adjacent file masks
+    static uint64_t fileMask(int file) {
+        uint64_t mask = 0;
+        for (int r = 0; r < 8; r++) Board::setBit(mask, Board::sqFrom(file, r));
+        return mask;
+    }
+
+    static uint64_t adjacentFilesMask(int file) {
+        uint64_t mask = 0;
+        if (file > 0) mask |= fileMask(file - 1);
+        if (file < 7) mask |= fileMask(file + 1);
+        return mask;
+    }
+
+    static int pawnStructureScore(const Board& board, Color c) {
+        int score = 0;
+        uint64_t pawns = board.pieces[c][PAWN];
+
+        for (int file = 0; file < 8; file++) {
+            uint64_t fm = fileMask(file);
+            uint64_t onFile = pawns & fm;
+            if (!onFile) continue;
+
+            int count = std::popcount(onFile);
+
+            // Doubled pawns — penalize each extra pawn on the file
+            if (count > 1)
+                score -= DOUBLED_PAWN_PENALTY * (count - 1);
+
+            // Isolated pawns — no friendly pawns on adjacent files
+            uint64_t adjMask = adjacentFilesMask(file);
+            if (!(pawns & adjMask))
+                score -= ISOLATED_PAWN_PENALTY * count;
+        }
+
+        return score;
+    }
+
     // ─── Mobility ─────────────────────────────────────────────────────────────────
     static uint64_t slideRay(int sq, uint64_t occ, int df, int dr) {
         uint64_t attacks = 0;
@@ -210,6 +253,10 @@ namespace Eval {
 
         score += mobilityScore(board, WHITE);
         score -= mobilityScore(board, BLACK);
+
+        // Pawn structure — doubled and isolated pawn penalties
+        score += pawnStructureScore(board, WHITE);
+        score -= pawnStructureScore(board, BLACK);
 
         return score;
     }
