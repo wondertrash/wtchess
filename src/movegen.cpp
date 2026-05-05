@@ -232,9 +232,11 @@ namespace MoveGen {
                 int rank = (us == WHITE) ? 0 : 7;
                 // Kingside
                 if (board.castlingRights & ((us == WHITE) ? 0b1000 : 0b0010)) {
+                    int rookSq = Board::sqFrom(7, rank);
                     int f = Board::sqFrom(5, rank);
                     int g = Board::sqFrom(6, rank);
-                    if (board.isEmpty(f) && board.isEmpty(g)
+                    if (Board::testBit(board.pieces[us][ROOK], rookSq)
+                        && board.isEmpty(f) && board.isEmpty(g)
                         && !isAttacked(board, sq, them)
                         && !isAttacked(board, f, them)
                         && !isAttacked(board, g, them))
@@ -242,10 +244,12 @@ namespace MoveGen {
                 }
                 // Queenside
                 if (board.castlingRights & ((us == WHITE) ? 0b0100 : 0b0001)) {
+                    int rookSq = Board::sqFrom(0, rank);
                     int b2 = Board::sqFrom(1, rank);
                     int c = Board::sqFrom(2, rank);
                     int d = Board::sqFrom(3, rank);
-                    if (board.isEmpty(b2) && board.isEmpty(c) && board.isEmpty(d)
+                    if (Board::testBit(board.pieces[us][ROOK], rookSq)
+                        && board.isEmpty(b2) && board.isEmpty(c) && board.isEmpty(d)
                         && !isAttacked(board, sq, them)
                         && !isAttacked(board, d, them)
                         && !isAttacked(board, c, them))
