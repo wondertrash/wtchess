@@ -30,9 +30,9 @@ add_custom_command(TARGET chess POST_BUILD
     "$<TARGET_FILE_DIR:chess>/assets"
 )
 
-# Copy SDL3_ttf DLL (debug build uses the debug variant)
-add_custom_command(TARGET chess POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "$<$<CONFIG:Debug>:C:/Users/kenny/vcpkg/installed/x64-windows/debug/bin/SDL3_ttfd.dll>$<$<CONFIG:Release>:C:/Users/kenny/vcpkg/installed/x64-windows/bin/SDL3_ttf.dll>"
-    "$<TARGET_FILE_DIR:chess>"
-)
+if(WIN32)
+    add_custom_command(TARGET chess POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_RUNTIME_DLLS:chess> $<TARGET_FILE_DIR:chess>
+        COMMAND_EXPAND_LISTS)
+endif()
