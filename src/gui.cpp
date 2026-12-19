@@ -85,6 +85,13 @@ bool GUI::loadPieceTextures() {
     return allLoaded;
 }
 
+std::vector<uint64_t> GUI::pastHashes() const {
+    std::vector<uint64_t> h;
+    for (size_t i = 0; i + 1 < boardHistory.size(); i++)
+        h.push_back(boardHistory[i].hash);
+    return h;
+}
+
 void GUI::shutdown() {
     Search::stopSearch.store(true);
     if (analysisThread.joinable()) analysisThread.join();
@@ -178,7 +185,7 @@ void GUI::run(Board& board) {
 
 void GUI::updateGameState(Board& board) {
     isInCheck = MoveGen::inCheck(board);
-    isDraw = Board::isThreefoldRepetition(gameHistory, board.hash);
+    isDraw = Board::isThreefoldRepetition(pastHashes(), board.hash);
     auto moves = MoveGen::legalMoves(board);
     isCheckmate = !isDraw && moves.empty() && isInCheck;
     isStalemate = !isDraw && moves.empty() && !isInCheck;
@@ -199,8 +206,8 @@ void GUI::startAnalysis(Board board) {
     int depth = std::max(1, searchDepth - 2);
     analysisRunning.store(true);
 
-    analysisThread = std::thread([this, board, depth]() mutable {
-        auto result = Search::findTopMoves(board, depth, 3);
+    analysisThread = std::thread([this, board, depth, past = pastHashes()]() mutable {
+        auto result = Search::findTopMoves(board, depth, 3, past);
         if (!Search::stopSearch.load()) {
             std::lock_guard<std::mutex> lock(topMovesMutex);
             topMoves = std::move(result);
@@ -306,8 +313,8 @@ void GUI::drawSidebar(const Board& board) {
 
     float pawns = lastScore / 100.0f;
     std::string scoreStr;
-    if (lastScore > 0)      scoreStr = std::format("+{:.1f}", pawns);
-    else if (lastScore < 0) scoreStr = std::format("{:.1f}", pawns);
+    if (lastScore > 0)      scoreStr = std::format("+{:.2f}", pawns);
+    else if (lastScore < 0) scoreStr = std::format("{:.2f}", pawns);
     else                    scoreStr = "0.0";
 
     SDL_Color scoreColor = (lastScore >= 0)
@@ -324,14 +331,14 @@ void GUI::drawSidebar(const Board& board) {
 
     drawText("Best moves:", x, barY + barHeight + 108, { 180, 180, 180, 255 });
     if (analysisRunning.load()) {
-        drawText("Analysing...", x, barY + barHeight + 126, { 255, 200, 50, 255 });
+        drawText("Analyzing...", x, barY + barHeight + 126, { 255, 200, 50, 255 });
     }
     else {
         std::lock_guard<std::mutex> lock(topMovesMutex);
         for (int i = 0; i < (int)topMoves.size(); i++) {
             const auto& rm = topMoves[i];
             float sc = rm.score / 100.0f;
-            std::string scStr = (rm.score > 0) ? std::format("+{:.1f}", sc) : std::format("{:.1f}", sc);
+            std::string scStr = (rm.score > 0) ? std::format("+{:.2f}", sc) : std::format("{:.2f}", sc);
             std::string line = std::to_string(i + 1) + ". " + rm.notation + "  " + scStr;
             SDL_Color c = (i == 0) ? SDL_Color{ 255, 220, 80, 255 } : SDL_Color{ 160, 160, 160, 255 };
             drawText(line, x, barY + barHeight + 126 + i * 18, c);
@@ -516,10 +523,10 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
             mouseY >= r.y && mouseY <= r.y + r.h;
         };
     bool navigated = false;
-    if (hit(btnFirst)) { viewIndex = 0;                                        navigated = true; }
-    else if (hit(btnPrev)) { viewIndex = std::max(0, viewIndex - 1);               navigated = true; }
+    if (hit(btnFirst)) { viewIndex = 0; navigated = true; }
+    else if (hit(btnPrev)) { viewIndex = std::max(0, viewIndex - 1); navigated = true; }
     else if (hit(btnNext)) { viewIndex = std::min((int)boardHistory.size() - 1, viewIndex + 1); navigated = true; }
-    else if (hit(btnLast)) { viewIndex = (int)boardHistory.size() - 1;               navigated = true; }
+    else if (hit(btnLast)) { viewIndex = (int)boardHistory.size() - 1; navigated = true; }
 
     if (navigated) {
         selectedSq = -1;

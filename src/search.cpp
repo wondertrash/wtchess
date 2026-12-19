@@ -33,6 +33,15 @@ namespace Search {
         }
     }
 
+    static bool isRepetition(const std::vector<uint64_t>& h, uint64_t hash) {
+        int n = (int)h.size();
+        int lim = std::max(0, n - 100);
+        int count = 0;
+        for (int i = n - 2; i >= lim; i -= 2)
+            if (h[i] == hash && ++count >= 2) return true;
+        return false;
+    }
+
     static int captureScore(const Board& b, Move m) {
         PieceType victim = b.pieceAt(m.to());
         if (victim == NONE) victim = PAWN;
@@ -115,7 +124,7 @@ namespace Search {
     static int negamax(Board& board, int depth, int alpha, int beta, std::vector<uint64_t>& history, int ply, bool allowNull = true) {
         if (stopSearch) return 0;
 
-        if (Board::isThreefoldRepetition(history, board.hash)) return 0;
+        if (isRepetition(history, board.hash)) return 0;
 
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
@@ -218,7 +227,7 @@ namespace Search {
         return alpha;
     }
 
-    SearchResult findBestMove(Board& board, int maxDepth) {
+    SearchResult findBestMove(Board& board, int maxDepth, const std::vector<uint64_t>& gameHistory) {
         resetHeuristics();
         SearchResult result;
         result.score = 0;
@@ -233,8 +242,7 @@ namespace Search {
         orderMoves(moves, board, ttMove, 0);
         result.bestMove = moves[0];
 
-        std::vector<uint64_t> history;
-        history.reserve(128);
+        std::vector<uint64_t> history = gameHistory;
 
         for (int depth = 1; depth <= maxDepth && !stopSearch; depth++) {
             int alpha = -INF, beta = INF;
@@ -328,7 +336,7 @@ static std::string toSAN(const Board& board, Move m, const std::vector<Move>& al
 
 namespace Search {
 
-    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n) {
+    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n, const std::vector<uint64_t>& gameHistory) {
         auto moves = MoveGen::legalMoves(board);
         if (moves.empty()) return {};
 
@@ -343,7 +351,7 @@ namespace Search {
         std::vector<RankedMove> ranked;
         ranked.reserve(moves.size());
 
-        std::vector<uint64_t> history;
+        std::vector<uint64_t> history = gameHistory;
         history.push_back(board.hash);
 
         int alpha = -INF, beta = INF;

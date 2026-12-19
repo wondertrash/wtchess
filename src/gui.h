@@ -47,6 +47,7 @@ private:
     PieceType         pickerClick(int mouseX, int mouseY, Color side);
 
     std::vector<uint64_t> gameHistory;
+    std::vector<uint64_t> pastHashes() const;
 
     std::vector<Board>    boardHistory;
     int                   viewIndex = 0;

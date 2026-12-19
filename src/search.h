@@ -32,7 +32,7 @@ namespace Search {
 
     extern std::atomic<bool> stopSearch;
 
-    SearchResult findBestMove(Board& board, int maxDepth);
+    SearchResult findBestMove(Board& board, int maxDepth, const std::vector<uint64_t>& gameHistory = {});
 
     struct RankedMove {
         Move move;
@@ -40,6 +40,6 @@ namespace Search {
         std::string notation;
     };
 
-    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n = 3);
+    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n = 3, const std::vector<uint64_t>& gameHistory = {});
 
 }
