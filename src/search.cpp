@@ -161,21 +161,34 @@ namespace Search {
         TTFlag flag = TTFlag::UpperBound;
         Move bestMove = moves[0];
         int origAlpha = alpha;
-        bool firstMove = true;
+        int moveIndex = 0;
 
         for (const Move& m : moves) {
             Board next = MoveGen::applyMove(board, m);
             history.push_back(board.hash);
             int score;
-            if (firstMove) {
-                score = -negamax(next, depth - 1, -beta, -alpha, history, ply + 1);
+            int newDepth = depth - 1;
+
+            if (moveIndex == 0) {
+                score = -negamax(next, newDepth, -beta, -alpha, history, ply + 1);
             }
             else {
-                score = -negamax(next, depth - 1, -alpha - 1, -alpha, history, ply + 1);
+                int reduction = 0;
+                if (depth >= 3 && moveIndex >= 3 && !inChk &&
+                    !m.isCapture() && !m.isPromotion() &&
+                    m.data != killers[ply][0].data && m.data != killers[ply][1].data &&
+                    !MoveGen::inCheck(next)) {
+                    reduction = 1;
+                    if (depth >= 6 && moveIndex >= 8) reduction = 2;
+                }
+
+                score = -negamax(next, newDepth - reduction, -alpha - 1, -alpha, history, ply + 1);
+                if (reduction > 0 && score > alpha)
+                    score = -negamax(next, newDepth, -alpha - 1, -alpha, history, ply + 1);
                 if (score > alpha && score < beta)
-                    score = -negamax(next, depth - 1, -beta, -alpha, history, ply + 1);
+                    score = -negamax(next, newDepth, -beta, -alpha, history, ply + 1);
             }
-            firstMove = false;
+            moveIndex++;
             history.pop_back();
 
             if (stopSearch) return 0;
