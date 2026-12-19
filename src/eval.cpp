@@ -189,7 +189,7 @@ namespace Eval {
     static int mobilityScore(const Board& board, Color c) {
         int score = 0;
         uint64_t own = board.occupancy[c], occ = board.allOccupancy;
-        static const int KD[8][2] = { {-2,-1},{-2,1},{-1,-2},{-1,2},{1,-2},{1,2},{2,-1},{2,1} };
+        static const int KD[8][2] = { { -2,-1 },{ -2,1 },{ -1,-2 },{ -1,2 },{ 1,-2 },{ 1,2 },{ 2,-1 },{ 2,1 } };
 
         uint64_t bb = board.pieces[c][KNIGHT];
         while (bb) {

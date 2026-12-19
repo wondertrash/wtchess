@@ -11,7 +11,6 @@ namespace Search {
         int  depth;
     };
 
-    // Transposition table entry
     enum class TTFlag : uint8_t {
         Exact,
         LowerBound,
