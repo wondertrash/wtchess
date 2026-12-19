@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <utility>
+#include <cstdlib>
 
 namespace Search {
 
@@ -106,7 +107,12 @@ namespace Search {
         return alpha;
     }
 
-    static int negamax(Board& board, int depth, int alpha, int beta, std::vector<uint64_t>& history, int ply) {
+    static bool hasNonPawnMaterial(const Board& b, Color c) {
+        return (b.pieces[c][KNIGHT] | b.pieces[c][BISHOP] |
+            b.pieces[c][ROOK] | b.pieces[c][QUEEN]) != 0;
+    }
+
+    static int negamax(Board& board, int depth, int alpha, int beta, std::vector<uint64_t>& history, int ply, bool allowNull = true) {
         if (stopSearch) return 0;
 
         if (Board::isThreefoldRepetition(history, board.hash)) return 0;
@@ -124,7 +130,24 @@ namespace Search {
             ttMove = tt->bestMove;
         }
 
-        if (depth == 0) return quiesce(board, alpha, beta);
+        if (depth <= 0) return quiesce(board, alpha, beta);
+
+        bool inChk = MoveGen::inCheck(board);
+
+        if (allowNull && !inChk && depth >= 3 && std::abs(beta) < INF - 1000 && hasNonPawnMaterial(board, board.sideToMove)) {
+            Board nullBoard = board;
+            nullBoard.sideToMove = Color(1 - board.sideToMove);
+            nullBoard.enPassantSq = -1;
+            nullBoard.computeHash();
+
+            int R = 2 + depth / 6;
+            history.push_back(board.hash);
+            int score = -negamax(nullBoard, depth - 1 - R, -beta, -beta + 1, history, ply + 1, false);
+            history.pop_back();
+
+            if (stopSearch) return 0;
+            if (score >= beta) return beta;
+        }
 
         auto moves = MoveGen::legalMoves(board);
         if (moves.empty()) {
@@ -138,11 +161,21 @@ namespace Search {
         TTFlag flag = TTFlag::UpperBound;
         Move bestMove = moves[0];
         int origAlpha = alpha;
+        bool firstMove = true;
 
         for (const Move& m : moves) {
             Board next = MoveGen::applyMove(board, m);
             history.push_back(board.hash);
-            int score = -negamax(next, depth - 1, -beta, -alpha, history, ply + 1);
+            int score;
+            if (firstMove) {
+                score = -negamax(next, depth - 1, -beta, -alpha, history, ply + 1);
+            }
+            else {
+                score = -negamax(next, depth - 1, -alpha - 1, -alpha, history, ply + 1);
+                if (score > alpha && score < beta)
+                    score = -negamax(next, depth - 1, -beta, -alpha, history, ply + 1);
+            }
+            firstMove = false;
             history.pop_back();
 
             if (stopSearch) return 0;
