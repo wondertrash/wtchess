@@ -48,6 +48,12 @@ namespace Search {
             });
     }
 
+    static int captureScore(const Board& b, Move m) {
+        PieceType victim = b.pieceAt(m.to());
+        if (victim == NONE) victim = PAWN;
+        return (int)victim * 10 - (int)b.pieceAt(m.from());
+    }
+
     static int quiesce(Board& board, int alpha, int beta) {
         if (stopSearch) return 0;
 
@@ -60,9 +66,15 @@ namespace Search {
         std::vector<Move> moves;
         MoveGen::generateMoves(board, moves);
 
-        for (const Move& m : moves) {
-            if (!m.isCapture()) continue;
+        std::vector<Move> caps;
+        for (const Move& m : moves)
+            if (m.isCapture()) caps.push_back(m);
 
+        std::sort(caps.begin(), caps.end(), [&](const Move& a, const Move& b) {
+            return captureScore(board, a) > captureScore(board, b);
+            });
+
+        for (const Move& m : caps) {
             Board next = MoveGen::applyMove(board, m);
             Board check = next;
             check.sideToMove = board.sideToMove;
@@ -72,7 +84,6 @@ namespace Search {
             if (score >= beta) return beta;
             if (score > alpha) alpha = score;
         }
-
         return alpha;
     }
 
