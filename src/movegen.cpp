@@ -108,16 +108,24 @@ namespace MoveGen {
 
         PieceType pt = board.pieceAt(from);
 
+        uint64_t h = board.hash;
+        h ^= Zobrist::castlingKeys[board.castlingRights & 0xF];
+        if (board.enPassantSq >= 0)
+            h ^= Zobrist::enPassantKeys[Board::fileOf(board.enPassantSq)];
+
         Board::clearBit(b.pieces[us][pt], from);
+        h ^= Zobrist::pieceKeys[us][pt][from];
 
         if (flags == 0x4 || (flags >= 0xC)) {
             PieceType captured = board.pieceAt(to);
             Board::clearBit(b.pieces[them][captured], to);
+            h ^= Zobrist::pieceKeys[them][captured][to];
         }
 
         if (flags == 0x5) {
             int epPawn = (us == WHITE) ? to - 8 : to + 8;
             Board::clearBit(b.pieces[them][PAWN], epPawn);
+            h ^= Zobrist::pieceKeys[them][PAWN][epPawn];
         }
 
         PieceType placed = pt;
@@ -130,18 +138,21 @@ namespace MoveGen {
             }
         }
         Board::setBit(b.pieces[us][placed], to);
+        h ^= Zobrist::pieceKeys[us][placed][to];
 
         if (flags == 0x2) {
             int rookFrom = Board::sqFrom(7, Board::rankOf(from));
             int rookTo = Board::sqFrom(5, Board::rankOf(from));
             Board::clearBit(b.pieces[us][ROOK], rookFrom);
             Board::setBit(b.pieces[us][ROOK], rookTo);
+            h ^= Zobrist::pieceKeys[us][ROOK][rookFrom] ^ Zobrist::pieceKeys[us][ROOK][rookTo];
         }
         if (flags == 0x3) {
             int rookFrom = Board::sqFrom(0, Board::rankOf(from));
             int rookTo = Board::sqFrom(3, Board::rankOf(from));
             Board::clearBit(b.pieces[us][ROOK], rookFrom);
             Board::setBit(b.pieces[us][ROOK], rookTo);
+            h ^= Zobrist::pieceKeys[us][ROOK][rookFrom] ^ Zobrist::pieceKeys[us][ROOK][rookTo];
         }
 
         b.enPassantSq = -1;
@@ -161,7 +172,12 @@ namespace MoveGen {
 
         b.sideToMove = them;
         b.updateOccupancy();
-        b.computeHash();
+
+        h ^= Zobrist::castlingKeys[b.castlingRights & 0xF];
+        if (b.enPassantSq >= 0)
+            h ^= Zobrist::enPassantKeys[Board::fileOf(b.enPassantSq)];
+        h ^= Zobrist::sideKey;
+        b.hash = h;
         return b;
     }
 

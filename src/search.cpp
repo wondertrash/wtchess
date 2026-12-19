@@ -137,8 +137,10 @@ namespace Search {
         if (allowNull && !inChk && depth >= 3 && std::abs(beta) < INF - 1000 && hasNonPawnMaterial(board, board.sideToMove)) {
             Board nullBoard = board;
             nullBoard.sideToMove = Color(1 - board.sideToMove);
+            if (nullBoard.enPassantSq >= 0)
+                nullBoard.hash ^= Zobrist::enPassantKeys[Board::fileOf(nullBoard.enPassantSq)];
             nullBoard.enPassantSq = -1;
-            nullBoard.computeHash();
+            nullBoard.hash ^= Zobrist::sideKey;
 
             int R = 2 + depth / 6;
             history.push_back(board.hash);

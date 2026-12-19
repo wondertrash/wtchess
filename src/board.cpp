@@ -88,6 +88,7 @@ void Board::loadFEN(const std::string& fen) {
     }
 
     updateOccupancy();
+    computeHash();
 }
 
 namespace Zobrist {
