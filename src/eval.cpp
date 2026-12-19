@@ -143,6 +143,25 @@ namespace Eval {
         return mask;
     }
 
+    static const int BISHOP_PAIR_BONUS = 30;
+    static const int ROOK_OPEN_FILE = 20;
+    static const int ROOK_SEMIOPEN_FILE = 10;
+    static const int TEMPO_BONUS = 10;
+
+    static int rookFileScore(const Board& board, Color c) {
+        int score = 0;
+        uint64_t rooks = board.pieces[c][ROOK];
+        uint64_t ownPawns = board.pieces[c][PAWN];
+        uint64_t theirPawns = board.pieces[1 - c][PAWN];
+        while (rooks) {
+            int sq = std::countr_zero(rooks); rooks &= rooks - 1;
+            uint64_t fm = fileMask(Board::fileOf(sq));
+            if (!(ownPawns & fm))
+                score += (theirPawns & fm) ? ROOK_SEMIOPEN_FILE : ROOK_OPEN_FILE;
+        }
+        return score;
+    }
+
     static uint64_t adjacentFilesMask(int file) {
         uint64_t mask = 0;
         if (file > 0) mask |= fileMask(file - 1);
@@ -253,6 +272,11 @@ namespace Eval {
 
         score += mobilityScore(board, WHITE);
         score -= mobilityScore(board, BLACK);
+
+        if (std::popcount(board.pieces[WHITE][BISHOP]) >= 2) score += BISHOP_PAIR_BONUS;
+        if (std::popcount(board.pieces[BLACK][BISHOP]) >= 2) score -= BISHOP_PAIR_BONUS;
+        score += rookFileScore(board, WHITE) - rookFileScore(board, BLACK);
+        score += (board.sideToMove == WHITE) ? TEMPO_BONUS : -TEMPO_BONUS;
 
         score += pawnStructureScore(board, WHITE);
         score -= pawnStructureScore(board, BLACK);
