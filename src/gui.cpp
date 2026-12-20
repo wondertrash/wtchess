@@ -140,7 +140,6 @@ void GUI::run(Board& board) {
                             bool cap = !cur.isEmpty(promotionTo);
                             int flags = (cap ? 0xC : 0x8) | promoIdx;
                             Move m(promotionFrom, promotionTo, flags);
-                            gameHistory.push_back(cur.hash);
                             Board next = MoveGen::applyMove(cur, m);
                             boardHistory.resize(viewIndex + 1);
                             boardHistory.push_back(next);
@@ -446,7 +445,6 @@ void GUI::handleClick(Board& board, int mouseX, int mouseY) {
                 return;
             }
 
-            gameHistory.push_back(board.hash);
             Board next = MoveGen::applyMove(board, chosen);
             boardHistory.resize(viewIndex + 1);
             boardHistory.push_back(next);

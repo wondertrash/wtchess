@@ -83,6 +83,8 @@ namespace Search {
             moves[i] = scored[i].second;
     }
 
+    static const int QVAL[7] = { 100, 320, 330, 500, 900, 20000, 0 };
+
     static int quiesce(Board& board, int alpha, int beta) {
         if (stopSearch) return 0;
 
@@ -104,10 +106,20 @@ namespace Search {
             });
 
         for (const Move& m : caps) {
+            PieceType victim = board.pieceAt(m.to());
+            if (victim == NONE) victim = PAWN;
+            PieceType attacker = board.pieceAt(m.from());
+
+            if (!m.isPromotion() && standPat + QVAL[victim] + 200 <= alpha) continue;
+
             Board next = MoveGen::applyMove(board, m);
             Board check = next;
             check.sideToMove = board.sideToMove;
             if (MoveGen::inCheck(check)) continue;
+
+            if (!m.isPromotion() && QVAL[attacker] > QVAL[victim] + 50 &&
+                MoveGen::isAttacked(next, m.to(), Color(1 - board.sideToMove)))
+                continue;
 
             int score = -quiesce(next, -beta, -alpha);
             if (score >= beta) return beta;
