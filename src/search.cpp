@@ -2,15 +2,21 @@
 #include "eval.h"
 #include <algorithm>
 #include <limits>
-#include <utility>
 #include <cstdlib>
+#include <utility>
 
 namespace Search {
 
     TTEntry transpositionTable[TT_SIZE];
     std::atomic<bool> stopSearch{ false };
+    int contempt = 0;
 
     static const int INF = 1'000'000;
+    static const int MATE_BOUND = INF - 1000;
+
+    // Mate scores are "distance from the root"; the TT must hold "distance from this node".
+    static int scoreToTT(int s, int ply) { return s > MATE_BOUND ? s + ply : (s < -MATE_BOUND ? s - ply : s); }
+    static int scoreFromTT(int s, int ply) { return s > MATE_BOUND ? s - ply : (s < -MATE_BOUND ? s + ply : s); }
 
     void clearTT() {
         for (auto& e : transpositionTable)
@@ -33,6 +39,7 @@ namespace Search {
         }
     }
 
+    // Positions before the current one; same side to move is every 2nd entry.
     static bool isRepetition(const std::vector<uint64_t>& h, uint64_t hash) {
         int n = (int)h.size();
         int lim = std::max(0, n - 100);
@@ -42,6 +49,9 @@ namespace Search {
         return false;
     }
 
+    // Score of a draw for the side to move at this ply (root side moves on even plies).
+    static int drawScore(int ply) { return (ply & 1) ? contempt : -contempt; }
+
     static int captureScore(const Board& b, Move m) {
         PieceType victim = b.pieceAt(m.to());
         if (victim == NONE) victim = PAWN;
@@ -50,13 +60,11 @@ namespace Search {
 
     constexpr int MAX_PLY = 64;
     static Move killers[MAX_PLY][2];
-    static int  historyTable[2][64][64];
+    static int  history[2][64][64];
 
     static void resetHeuristics() {
         for (auto& k : killers) k[0] = k[1] = Move();
-        for (auto& side : historyTable)
-            for (auto& from : side)
-                for (auto& v : from) v = 0;
+        for (auto& side : history) for (auto& from : side) for (auto& v : from) v = 0;
     }
 
     static int moveScore(const Board& b, Move m, Move ttMove, int ply) {
@@ -65,9 +73,9 @@ namespace Search {
         if (m.isPromotion()) s += 20000 + (m.flags() & 3) * 1000;
         if (m.isCapture())   s += 10000 + captureScore(b, m);
         if (!m.isCapture() && !m.isPromotion()) {
-            if (m.data == killers[ply][0].data) s = 9000;
+            if (m.data == killers[ply][0].data)      s = 9000;
             else if (m.data == killers[ply][1].data) s = 8000;
-            else s = std::min(historyTable[b.sideToMove][m.from()][m.to()], 7000);
+            else s = std::min(history[b.sideToMove][m.from()][m.to()], 7000);
         }
         return s;
     }
@@ -100,7 +108,6 @@ namespace Search {
         std::vector<Move> caps;
         for (const Move& m : moves)
             if (m.isCapture()) caps.push_back(m);
-
         std::sort(caps.begin(), caps.end(), [&](const Move& a, const Move& b) {
             return captureScore(board, a) > captureScore(board, b);
             });
@@ -109,7 +116,7 @@ namespace Search {
             PieceType victim = board.pieceAt(m.to());
             if (victim == NONE) victim = PAWN;
             PieceType attacker = board.pieceAt(m.from());
-
+            // delta pruning: even winning this piece plus a margin cannot reach alpha
             if (!m.isPromotion() && standPat + QVAL[victim] + 200 <= alpha) continue;
 
             Board next = MoveGen::applyMove(board, m);
@@ -117,6 +124,7 @@ namespace Search {
             check.sideToMove = board.sideToMove;
             if (MoveGen::inCheck(check)) continue;
 
+            // skip captures that give up more than they win onto a defended square
             if (!m.isPromotion() && QVAL[attacker] > QVAL[victim] + 50 &&
                 MoveGen::isAttacked(next, m.to(), Color(1 - board.sideToMove)))
                 continue;
@@ -125,6 +133,7 @@ namespace Search {
             if (score >= beta) return beta;
             if (score > alpha) alpha = score;
         }
+
         return alpha;
     }
 
@@ -133,20 +142,23 @@ namespace Search {
             b.pieces[c][ROOK] | b.pieces[c][QUEEN]) != 0;
     }
 
-    static int negamax(Board& board, int depth, int alpha, int beta, std::vector<uint64_t>& history, int ply, bool allowNull = true) {
+    static int negamax(Board& board, int depth, int alpha, int beta,
+        std::vector<uint64_t>& posHistory, int ply, bool allowNull = true) {
         if (stopSearch) return 0;
 
-        if (isRepetition(history, board.hash)) return 0;
+        if (isRepetition(posHistory, board.hash)) return drawScore(ply);
 
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
         if (tt && tt->depth >= depth) {
-            if (tt->flag == TTFlag::Exact) return tt->score;
-            else if (tt->flag == TTFlag::LowerBound) alpha = std::max(alpha, tt->score);
-            else if (tt->flag == TTFlag::UpperBound) beta = std::min(beta, tt->score);
-            if (alpha >= beta) return tt->score;
+            int ttScore = scoreFromTT(tt->score, ply);
+            if (tt->flag == TTFlag::Exact)      return ttScore;
+            else if (tt->flag == TTFlag::LowerBound) alpha = std::max(alpha, ttScore);
+            else if (tt->flag == TTFlag::UpperBound) beta = std::min(beta, ttScore);
+            if (alpha >= beta) return ttScore;
             ttMove = tt->bestMove;
         }
+
         else if (tt) {
             ttMove = tt->bestMove;
         }
@@ -155,7 +167,10 @@ namespace Search {
 
         bool inChk = MoveGen::inCheck(board);
 
-        if (allowNull && !inChk && depth >= 3 && std::abs(beta) < INF - 1000 && hasNonPawnMaterial(board, board.sideToMove)) {
+        // null-move pruning
+        if (allowNull && !inChk && depth >= 3 &&
+            std::abs(beta) < INF - 1000 &&
+            hasNonPawnMaterial(board, board.sideToMove)) {
             Board nullBoard = board;
             nullBoard.sideToMove = Color(1 - board.sideToMove);
             if (nullBoard.enPassantSq >= 0)
@@ -164,9 +179,10 @@ namespace Search {
             nullBoard.hash ^= Zobrist::sideKey;
 
             int R = 2 + depth / 6;
-            history.push_back(board.hash);
-            int score = -negamax(nullBoard, depth - 1 - R, -beta, -beta + 1, history, ply + 1, false);
-            history.pop_back();
+            posHistory.push_back(board.hash);
+            int score = -negamax(nullBoard, depth - 1 - R, -beta, -beta + 1,
+                posHistory, ply + 1, false);
+            posHistory.pop_back();
 
             if (stopSearch) return 0;
             if (score >= beta) return beta;
@@ -175,8 +191,8 @@ namespace Search {
         auto moves = MoveGen::legalMoves(board);
         if (moves.empty()) {
             if (MoveGen::inCheck(board))
-                return -INF + (100 - depth);
-            return 0;
+                return -INF + ply;
+            return drawScore(ply);
         }
 
         orderMoves(moves, board, ttMove, ply);
@@ -188,12 +204,11 @@ namespace Search {
 
         for (const Move& m : moves) {
             Board next = MoveGen::applyMove(board, m);
-            history.push_back(board.hash);
+            posHistory.push_back(board.hash);
             int score;
             int newDepth = depth - 1;
-
             if (moveIndex == 0) {
-                score = -negamax(next, newDepth, -beta, -alpha, history, ply + 1);
+                score = -negamax(next, newDepth, -beta, -alpha, posHistory, ply + 1);
             }
             else {
                 int reduction = 0;
@@ -205,14 +220,14 @@ namespace Search {
                     if (depth >= 6 && moveIndex >= 8) reduction = 2;
                 }
 
-                score = -negamax(next, newDepth - reduction, -alpha - 1, -alpha, history, ply + 1);
+                score = -negamax(next, newDepth - reduction, -alpha - 1, -alpha, posHistory, ply + 1);
                 if (reduction > 0 && score > alpha)
-                    score = -negamax(next, newDepth, -alpha - 1, -alpha, history, ply + 1);
+                    score = -negamax(next, newDepth, -alpha - 1, -alpha, posHistory, ply + 1);
                 if (score > alpha && score < beta)
-                    score = -negamax(next, newDepth, -beta, -alpha, history, ply + 1);
+                    score = -negamax(next, newDepth, -beta, -alpha, posHistory, ply + 1);
             }
             moveIndex++;
-            history.pop_back();
+            posHistory.pop_back();
 
             if (stopSearch) return 0;
 
@@ -222,9 +237,9 @@ namespace Search {
                         killers[ply][1] = killers[ply][0];
                         killers[ply][0] = m;
                     }
-                    historyTable[board.sideToMove][m.from()][m.to()] += depth * depth;
+                    history[board.sideToMove][m.from()][m.to()] += depth * depth;
                 }
-                ttStore(board.hash, beta, depth, m, TTFlag::LowerBound);
+                ttStore(board.hash, scoreToTT(beta, ply), depth, m, TTFlag::LowerBound);
                 return beta;
             }
             if (score > alpha) {
@@ -234,12 +249,13 @@ namespace Search {
             }
         }
 
-        ttStore(board.hash, alpha, depth, bestMove,
+        ttStore(board.hash, scoreToTT(alpha, ply), depth, bestMove,
             alpha > origAlpha ? TTFlag::Exact : TTFlag::UpperBound);
         return alpha;
     }
 
-    SearchResult findBestMove(Board& board, int maxDepth, const std::vector<uint64_t>& gameHistory) {
+    SearchResult findBestMove(Board& board, int maxDepth,
+        const std::vector<uint64_t>& gameHistory) {
         resetHeuristics();
         SearchResult result;
         result.score = 0;
@@ -255,6 +271,7 @@ namespace Search {
         result.bestMove = moves[0];
 
         std::vector<uint64_t> history = gameHistory;
+        history.reserve(gameHistory.size() + 128);
 
         for (int depth = 1; depth <= maxDepth && !stopSearch; depth++) {
             int alpha = -INF, beta = INF;
@@ -348,17 +365,18 @@ static std::string toSAN(const Board& board, Move m, const std::vector<Move>& al
 
 namespace Search {
 
-    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n, const std::vector<uint64_t>& gameHistory) {
+    std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n,
+        const std::vector<uint64_t>& gameHistory) {
         auto moves = MoveGen::legalMoves(board);
         if (moves.empty()) return {};
 
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
         if (tt) ttMove = tt->bestMove;
-        resetHeuristics();
         orderMoves(moves, board, ttMove, 0);
 
         stopSearch.store(false);
+        resetHeuristics();
 
         std::vector<RankedMove> ranked;
         ranked.reserve(moves.size());

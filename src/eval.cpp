@@ -1,5 +1,7 @@
 #include "eval.h"
 #include <bit>
+#include <cstdlib>
+#include <algorithm>
 
 namespace Eval {
 
@@ -89,11 +91,12 @@ namespace Eval {
 
     static int gamePhase(const Board& board) {
         const int PHASE_WEIGHT[6] = { 0, 1, 1, 2, 4, 0 };
-        const int TOTAL_PHASE = 2 * (1 + 1 + 2 + 4) + 2 * (1 + 1 + 2 + 4);
+        const int TOTAL_PHASE = 24;
         int phase = 0;
         for (int c = 0; c < 2; c++)
             for (int pt = KNIGHT; pt <= QUEEN; pt++)
                 phase += std::popcount(board.pieces[c][pt]) * PHASE_WEIGHT[pt];
+        if (phase > TOTAL_PHASE) phase = TOTAL_PHASE;
         return (phase * 256 + TOTAL_PHASE / 2) / TOTAL_PHASE;
     }
 
@@ -226,6 +229,67 @@ namespace Eval {
         return score;
     }
 
+
+    static int chebyshev(int a, int b) {
+        return std::max(std::abs(Board::fileOf(a) - Board::fileOf(b)),
+                        std::abs(Board::rankOf(a) - Board::rankOf(b)));
+    }
+
+    // endgame-only terms: pawn advancement, king help for passed pawns, unstoppable passers
+    static int pawnEndgameScore(const Board& board, Color c, int phase) {
+        int egw = 256 - phase;                      // 0 in the opening .. 256 in a bare ending
+        if (egw <= 0) return 0;
+        Color them = Color(1 - c);
+        int ownK = std::countr_zero(board.pieces[c][KING]);
+        int oppK = std::countr_zero(board.pieces[them][KING]);
+        bool oppHasPieces = (board.pieces[them][KNIGHT] | board.pieces[them][BISHOP] |
+                             board.pieces[them][ROOK] | board.pieces[them][QUEEN]) != 0;
+        int score = 0;
+        uint64_t pawns = board.pieces[c][PAWN];
+        while (pawns) {
+            int sq = std::countr_zero(pawns); pawns &= pawns - 1;
+            int rel = (c == WHITE) ? Board::rankOf(sq) : 7 - Board::rankOf(sq);   // 1..6
+            score += (egw * rel * 4) / 256;                                      // push pawns in endings
+
+            if (!isPassedPawn(board, sq, c)) continue;
+            int dir = (c == WHITE) ? 8 : -8;
+            int stop = sq + dir;
+            score += (egw * (chebyshev(oppK, stop) - chebyshev(ownK, stop)) * rel) / 256;
+
+            if (!oppHasPieces) {
+                // rule of the square, only if the path is clear
+                int promo = Board::sqFrom(Board::fileOf(sq), (c == WHITE) ? 7 : 0);
+                bool clear = true;
+                for (int s = stop; s != promo + dir; s += dir)
+                    if (!board.isEmpty(s)) { clear = false; break; }
+                int steps = 7 - rel;
+                if (rel == 1) steps -= 1;                                        // double step
+                int oppTempo = (board.sideToMove == them) ? 1 : 0;
+                if (clear && chebyshev(oppK, promo) - oppTempo > steps)
+                    score += (egw * (250 + 20 * rel)) / 256;
+            }
+        }
+        return score;
+    }
+
+
+    // Winning side drives a pawnless enemy king to the edge and brings its own king close.
+    static int mopUpScore(const Board& board, Color winner) {
+        int wk = std::countr_zero(board.pieces[winner][KING]);
+        int lk = std::countr_zero(board.pieces[1 - winner][KING]);
+        int lf = Board::fileOf(lk), lr = Board::rankOf(lk);
+        int cd = std::max(3 - std::min(lf, 7 - lf), 0) + std::max(3 - std::min(lr, 7 - lr), 0);
+        int manhattan = std::abs(Board::fileOf(wk) - lf) + std::abs(Board::rankOf(wk) - lr);
+        return 10 * cd + 4 * (14 - manhattan);
+    }
+
+    static int materialOf(const Board& board, Color c) {
+        int m = 0;
+        for (int pt = PAWN; pt <= QUEEN; pt++)
+            m += std::popcount(board.pieces[c][pt]) * PIECE_VALUE[pt];
+        return m;
+    }
+
     int evaluate(const Board& board) {
         int score = 0;
         int phase = gamePhase(board);
@@ -281,6 +345,11 @@ namespace Eval {
         score += pawnStructureScore(board, WHITE);
         score -= pawnStructureScore(board, BLACK);
 
+        score += pawnEndgameScore(board, WHITE, phase) - pawnEndgameScore(board, BLACK, phase);
+
+        int matW = materialOf(board, WHITE), matB = materialOf(board, BLACK);
+        if (matW - matB >= 400 && !board.pieces[BLACK][PAWN]) score += mopUpScore(board, WHITE);
+        if (matB - matW >= 400 && !board.pieces[WHITE][PAWN]) score -= mopUpScore(board, BLACK);
         score += passedPawnEndgameBonus(board, WHITE, phase);
         score -= passedPawnEndgameBonus(board, BLACK, phase);
 
