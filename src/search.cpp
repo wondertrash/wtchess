@@ -14,7 +14,6 @@ namespace Search {
     static const int INF = 1'000'000;
     static const int MATE_BOUND = INF - 1000;
 
-    // Mate scores are "distance from the root"; the TT must hold "distance from this node".
     static int scoreToTT(int s, int ply) { return s > MATE_BOUND ? s + ply : (s < -MATE_BOUND ? s - ply : s); }
     static int scoreFromTT(int s, int ply) { return s > MATE_BOUND ? s - ply : (s < -MATE_BOUND ? s + ply : s); }
 
@@ -39,7 +38,6 @@ namespace Search {
         }
     }
 
-    // Positions before the current one; same side to move is every 2nd entry.
     static bool isRepetition(const std::vector<uint64_t>& h, uint64_t hash) {
         int n = (int)h.size();
         int lim = std::max(0, n - 100);
@@ -49,7 +47,6 @@ namespace Search {
         return false;
     }
 
-    // Score of a draw for the side to move at this ply (root side moves on even plies).
     static int drawScore(int ply) { return (ply & 1) ? contempt : -contempt; }
 
     static int captureScore(const Board& b, Move m) {
@@ -116,7 +113,6 @@ namespace Search {
             PieceType victim = board.pieceAt(m.to());
             if (victim == NONE) victim = PAWN;
             PieceType attacker = board.pieceAt(m.from());
-            // delta pruning: even winning this piece plus a margin cannot reach alpha
             if (!m.isPromotion() && standPat + QVAL[victim] + 200 <= alpha) continue;
 
             Board next = MoveGen::applyMove(board, m);
@@ -124,7 +120,6 @@ namespace Search {
             check.sideToMove = board.sideToMove;
             if (MoveGen::inCheck(check)) continue;
 
-            // skip captures that give up more than they win onto a defended square
             if (!m.isPromotion() && QVAL[attacker] > QVAL[victim] + 50 &&
                 MoveGen::isAttacked(next, m.to(), Color(1 - board.sideToMove)))
                 continue;
@@ -167,7 +162,6 @@ namespace Search {
 
         bool inChk = MoveGen::inCheck(board);
 
-        // null-move pruning
         if (allowNull && !inChk && depth >= 3 &&
             std::abs(beta) < INF - 1000 &&
             hasNonPawnMaterial(board, board.sideToMove)) {
@@ -367,40 +361,60 @@ namespace Search {
 
     std::vector<RankedMove> findTopMoves(Board& board, int maxDepth, int n,
         const std::vector<uint64_t>& gameHistory) {
-        auto moves = MoveGen::legalMoves(board);
-        if (moves.empty()) return {};
+        auto allMoves = MoveGen::legalMoves(board);
+        if (allMoves.empty()) return {};
+        auto moves = allMoves;
+
+        stopSearch.store(false);
+        resetHeuristics();
+
+        std::vector<uint64_t> history = gameHistory;
+        history.push_back(board.hash);
 
         Move ttMove;
         TTEntry* tt = ttProbe(board.hash);
         if (tt) ttMove = tt->bestMove;
         orderMoves(moves, board, ttMove, 0);
 
-        stopSearch.store(false);
-        resetHeuristics();
+        struct Scored { Move move; int score; };
+        std::vector<Scored> top;
 
-        std::vector<RankedMove> ranked;
-        ranked.reserve(moves.size());
+        for (int depth = 1; depth <= maxDepth && !stopSearch; depth++) {
+            std::vector<Scored> found;
+            for (const Move& m : moves) {
+                if (stopSearch) break;
 
-        std::vector<uint64_t> history = gameHistory;
-        history.push_back(board.hash);
+                int floorScore = ((int)found.size() >= n) ? found[n - 1].score : -INF;
 
-        int alpha = -INF, beta = INF;
+                Board next = MoveGen::applyMove(board, m);
+                int score = -negamax(next, depth - 1, -INF, -floorScore, history, 1);
+                if (stopSearch) break;
 
-        for (const Move& m : moves) {
-            Board next = MoveGen::applyMove(board, m);
-            int score = -negamax(next, maxDepth - 1, -beta, -alpha, history, 1);
-            int whiteScore = (board.sideToMove == WHITE) ? score : -score;
-            ranked.push_back({ m, whiteScore, "" });
+                if (score > floorScore) {
+                    found.push_back({ m, score });
+                    std::sort(found.begin(), found.end(),
+                        [](const Scored& a, const Scored& b) { return a.score > b.score; });
+                    if ((int)found.size() > n) found.resize(n);
+                }
+            }
+            if (stopSearch) break;
+            top = found;
+
+            std::vector<Move> reordered;
+            for (const Scored& t : top) reordered.push_back(t.move);
+            for (const Move& m : moves) {
+                bool inTop = false;
+                for (const Scored& t : top) if (t.move.data == m.data) { inTop = true; break; }
+                if (!inTop) reordered.push_back(m);
+            }
+            moves = reordered;
         }
 
-        std::sort(ranked.begin(), ranked.end(), [&](const RankedMove& a, const RankedMove& b) {
-            return (board.sideToMove == WHITE) ? a.score > b.score : a.score < b.score;
-            });
-
-        if ((int)ranked.size() > n) ranked.resize(n);
-        for (auto& rm : ranked)
-            rm.notation = toSAN(board, rm.move, moves);
-
+        std::vector<RankedMove> ranked;
+        for (const Scored& t : top) {
+            int whiteScore = (board.sideToMove == WHITE) ? t.score : -t.score;
+            ranked.push_back({ t.move, whiteScore, toSAN(board, t.move, allMoves) });
+        }
         return ranked;
     }
 

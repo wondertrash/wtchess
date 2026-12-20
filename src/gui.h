@@ -37,7 +37,7 @@ private:
 
     int               selectedSq = -1;
     std::vector<Move> legalMovesCache;
-    int               searchDepth = 4;
+    int               searchDepth = 8;
     int               lastScore = 0;
 
     bool              awaitingPromotion = false;
