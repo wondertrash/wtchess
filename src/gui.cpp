@@ -87,7 +87,7 @@ bool GUI::loadPieceTextures() {
 
 std::vector<uint64_t> GUI::pastHashes() const {
     std::vector<uint64_t> h;
-    for (size_t i = 0; i + 1 < boardHistory.size(); i++)
+    for (int i = 0; i < viewIndex; i++)
         h.push_back(boardHistory[i].hash);
     return h;
 }
@@ -161,15 +161,21 @@ void GUI::run(Board& board) {
                 if (event.key.key == SDLK_ESCAPE)
                     running = false;
                 else if (event.key.key == SDLK_LEFT || event.key.key == SDLK_COMMA) {
+                    int old = viewIndex;
                     viewIndex = std::max(0, viewIndex - 1);
-                    selectedSq = -1; legalMovesCache.clear();
+                    selectedSq = -1;
+                    legalMovesCache.clear();
+                    if (viewIndex != old) updateGameState(boardHistory[viewIndex]);
                 }
                 else if (event.key.key == SDLK_RIGHT || event.key.key == SDLK_PERIOD) {
+                    int old = viewIndex;
                     viewIndex = std::min((int)boardHistory.size() - 1, viewIndex + 1);
-                    selectedSq = -1; legalMovesCache.clear();
+                    selectedSq = -1;
+                    legalMovesCache.clear();
+                    if (viewIndex != old) updateGameState(boardHistory[viewIndex]);
                 }
                 else if (event.key.key == SDLK_EQUALS || event.key.key == SDLK_KP_PLUS)
-                    searchDepth = std::min(searchDepth + 1, 10);
+                    searchDepth = std::min(searchDepth + 1, 16);
                 else if (event.key.key == SDLK_MINUS || event.key.key == SDLK_KP_MINUS)
                     searchDepth = std::max(searchDepth - 1, 1);
                 else if (event.key.key == SDLK_F)
@@ -463,9 +469,8 @@ void GUI::handleClick(Board& board, int mouseX, int mouseY) {
             boardHistory.resize(viewIndex + 1);
             boardHistory.push_back(next);
             viewIndex = (int)boardHistory.size() - 1;
-            board = next;
             Search::clearTT();
-            updateGameState(board);
+            updateGameState(boardHistory.back());
             selectedSq = -1;
             legalMovesCache.clear();
         }
@@ -535,6 +540,7 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
             mouseY >= r.y && mouseY <= r.y + r.h;
         };
     if (hit(btnFlip)) { flipped = !flipped; return true; }
+    int old = viewIndex;
     bool navigated = false;
     if (hit(btnFirst)) { viewIndex = 0; navigated = true; }
     else if (hit(btnPrev)) { viewIndex = std::max(0, viewIndex - 1); navigated = true; }
@@ -545,6 +551,7 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
         selectedSq = -1;
         legalMovesCache.clear();
         awaitingPromotion = false;
+        if (viewIndex != old) updateGameState(boardHistory[viewIndex]);
     }
     return navigated;
 }
