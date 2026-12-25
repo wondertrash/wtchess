@@ -172,6 +172,8 @@ void GUI::run(Board& board) {
                     searchDepth = std::min(searchDepth + 1, 10);
                 else if (event.key.key == SDLK_MINUS || event.key.key == SDLK_KP_MINUS)
                     searchDepth = std::max(searchDepth - 1, 1);
+                else if (event.key.key == SDLK_F)
+                    flipped = !flipped;
                 break;
             }
         } while (SDL_PollEvent(&event));
@@ -319,7 +321,7 @@ void GUI::drawSidebar(const Board& board) {
     SDL_Color scoreColor = (lastScore >= 0)
         ? SDL_Color{ 255, 255, 255, 255 }
     : SDL_Color{ 160, 160, 160, 255 };
-    drawText(scoreStr, barX, barY + barHeight + 6, scoreColor, fontLarge);
+    drawText(scoreStr, barX, barY + barHeight + 10, scoreColor, fontLarge);
 
     std::string turnStr = (board.sideToMove == WHITE) ? "White to move" : "Black to move";
     drawText(turnStr, x, barY + barHeight + 42, { 180, 180, 180, 255 });
@@ -366,6 +368,12 @@ void GUI::drawSidebar(const Board& board) {
 
     std::string moveStr = "Move " + std::to_string(viewIndex) + "/" + std::to_string((int)boardHistory.size() - 1);
     drawText(moveStr, btnStartX, navY - 30, { 120, 120, 120, 255 });
+    btnFlip = { (float)btnStartX + 86, 210.0f, 70.0f, 24.0f };
+    SDL_SetRenderDrawColor(renderer, 70, 70, 70, 255);
+    SDL_RenderFillRect(renderer, &btnFlip);
+    SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
+    SDL_RenderRect(renderer, &btnFlip);
+    drawText("Flip", (int)btnFlip.x + 20, (int)btnFlip.y + 3, { 220, 220, 220, 255 });
 
     const char* labels[4] = { "<<", "<", ">", ">>" };
     int labelXOffset[4] = { -2, 2, 2, -2 };
@@ -520,6 +528,7 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
         return mouseX >= r.x && mouseX <= r.x + r.w &&
             mouseY >= r.y && mouseY <= r.y + r.h;
         };
+    if (hit(btnFlip)) { flipped = !flipped; return true; }
     bool navigated = false;
     if (hit(btnFirst)) { viewIndex = 0; navigated = true; }
     else if (hit(btnPrev)) { viewIndex = std::max(0, viewIndex - 1); navigated = true; }
@@ -536,18 +545,22 @@ bool GUI::handleNavClick(int mouseX, int mouseY) {
 
 int GUI::pixelToSquare(int x, int y) const {
     if (x >= BOARD_SIZE) return -1;
-    int file = x / SQUARE_SIZE;
-    int rank = 7 - (y / SQUARE_SIZE);
-    if (file < 0 || file > 7 || rank < 0 || rank > 7) return -1;
+    int col = x / SQUARE_SIZE;
+    int row = y / SQUARE_SIZE;
+    if (col < 0 || col > 7 || row < 0 || row > 7) return -1;
+    int file = flipped ? 7 - col : col;
+    int rank = flipped ? row : 7 - row;
     return Board::sqFrom(file, rank);
 }
 
 SDL_FRect GUI::squareRect(int sq) const {
     int file = Board::fileOf(sq);
     int rank = Board::rankOf(sq);
+    int col = flipped ? 7 - file : file;
+    int row = flipped ? rank : 7 - rank;
     return SDL_FRect{
-        (float)(file * SQUARE_SIZE),
-        (float)((7 - rank) * SQUARE_SIZE),
+        (float)(col * SQUARE_SIZE),
+        (float)(row * SQUARE_SIZE),
         (float)SQUARE_SIZE,
         (float)SQUARE_SIZE
     };

@@ -52,6 +52,8 @@ private:
     int                   viewIndex = 0;
 
     SDL_FRect btnFirst, btnPrev, btnNext, btnLast;
+    SDL_FRect btnFlip = {};
+    bool      flipped = false;
     bool handleNavClick(int mouseX, int mouseY);
 
     std::vector<Search::RankedMove> topMoves;
