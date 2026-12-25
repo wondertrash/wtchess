@@ -336,10 +336,16 @@ void GUI::drawSidebar(const Board& board) {
     }
     else {
         std::lock_guard<std::mutex> lock(topMovesMutex);
+
+        auto fmt = [](int s) {
+            int a = std::abs(s);
+            if (a > 990000) return std::format("{}M{}", s > 0 ? "" : "-", (1000000 - a + 1) / 2);
+            return std::format("{:+.2f}", s / 100.0f);
+        };
+
         for (int i = 0; i < (int)topMoves.size(); i++) {
             const auto& rm = topMoves[i];
-            float sc = rm.score / 100.0f;
-            std::string scStr = (rm.score > 0) ? std::format("+{:.2f}", sc) : std::format("{:.2f}", sc);
+			std::string scStr = fmt(rm.score);
             std::string line = std::to_string(i + 1) + ". " + rm.notation + "  " + scStr;
             SDL_Color c = (i == 0) ? SDL_Color{ 255, 220, 80, 255 } : SDL_Color{ 160, 160, 160, 255 };
             drawText(line, x, barY + barHeight + 126 + i * 18, c);
@@ -368,7 +374,7 @@ void GUI::drawSidebar(const Board& board) {
 
     std::string moveStr = "Move " + std::to_string(viewIndex) + "/" + std::to_string((int)boardHistory.size() - 1);
     drawText(moveStr, btnStartX, navY - 30, { 120, 120, 120, 255 });
-    btnFlip = { (float)btnStartX + 86, 210.0f, 70.0f, 24.0f };
+    btnFlip = { (float)btnStartX + 100, 210.0f, 70.0f, 24.0f };
     SDL_SetRenderDrawColor(renderer, 70, 70, 70, 255);
     SDL_RenderFillRect(renderer, &btnFlip);
     SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
